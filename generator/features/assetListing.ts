@@ -7,13 +7,13 @@ import {Listing, ListingWithCustomImpl, TokenImplementations} from './types';
 import {CHAIN_TO_CHAIN_ID, getPoolChain, getExplorerLink} from '../common';
 import {getContract, isAddress} from 'viem';
 import {confirm} from '@inquirer/prompts';
-import {TEST_EXECUTE_PROPOSAL} from '../utils/constants';
+import {testExecuteProposal} from '../utils/constants';
 import {addressPrompt, translateJsAddressToSol} from '../prompts/addressPrompt';
 import {stringPrompt} from '../prompts/stringPrompt';
 import {translateJsBoolToSol} from '../prompts/boolPrompt';
 import {transformNumberToPercent, translateJsPercentToSol} from '../prompts/percentPrompt';
 import {transformNumberToHumanReadable, translateJsNumberToSol} from '../prompts/numberPrompt';
-import {getClient} from '@bgd-labs/rpc-env';
+import {getClient} from '@bgd-labs/toolbox';
 import {IERC20Detailed_ABI} from '@bgd-labs/aave-address-book/abis';
 
 async function fetchListing(pool: PoolIdentifier): Promise<Listing> {
@@ -113,13 +113,7 @@ export const assetListing: FeatureModule<Listing[]> = {
           return listingConstant;
         }),
         execute: cfg.map((cfg) => {
-          let listingExe = `IERC20(${cfg.assetSymbol}).forceApprove(address(${pool}.POOL), ${cfg.assetSymbol}_SEED_AMOUNT);\n`;
-          listingExe += `${pool}.POOL.supply(${cfg.assetSymbol}, ${cfg.assetSymbol}_SEED_AMOUNT, ${pool}.DUST_BIN, 0);\n`;
-          if (isAddress(cfg.admin)) {
-            listingExe += `\naddress a${cfg.assetSymbol} = ${pool}.POOL.getReserveAToken(${cfg.assetSymbol});\n`;
-            listingExe += `IEmissionManager(${pool}.EMISSION_MANAGER).setEmissionAdmin(${cfg.assetSymbol}, ${cfg.assetSymbol}_LM_ADMIN);\n`;
-            listingExe += `IEmissionManager(${pool}.EMISSION_MANAGER).setEmissionAdmin(a${cfg.assetSymbol}, ${cfg.assetSymbol}_LM_ADMIN);\n`;
-          }
+          let listingExe = `_supplyAndConfigureLMAdmin(${cfg.assetSymbol},${cfg.assetSymbol}_SEED_AMOUNT,${isAddress(cfg.admin) ? `${cfg.assetSymbol}_LM_ADMIN` : 'address(0)'});\n`;
           return listingExe;
         }),
         fn: [
@@ -138,18 +132,28 @@ export const assetListing: FeatureModule<Listing[]> = {
 
           return listings;
         }`,
+          `function _supplyAndConfigureLMAdmin(address asset, uint256 seedAmount, address lmAdmin) internal {
+          IERC20(asset).forceApprove(address(${pool}.POOL), seedAmount);
+          ${pool}.POOL.supply(asset, seedAmount, address(${pool}.DUST_BIN), 0);
+
+          if (lmAdmin != address(0)) {
+            address aToken = ${pool}.POOL.getReserveAToken(asset);
+            IEmissionManager(${pool}.EMISSION_MANAGER).setEmissionAdmin(asset, lmAdmin);
+            IEmissionManager(${pool}.EMISSION_MANAGER).setEmissionAdmin(aToken, lmAdmin);
+	  }
+        }`,
         ],
       },
       test: {
         fn: cfg.map((cfg) => {
           let listingTest = `function test_dustBinHas${cfg.assetSymbol}Funds() public {
-            ${TEST_EXECUTE_PROPOSAL}
+            ${testExecuteProposal(pool)}
             address aTokenAddress = ${pool}.POOL.getReserveAToken(proposal.${cfg.assetSymbol}());
             assertGe(IERC20(aTokenAddress).balanceOf(address(${pool}.DUST_BIN)), 10 ** ${cfg.decimals});
           }\n`;
           if (isAddress(cfg.admin)) {
             listingTest += `\nfunction test_${cfg.assetSymbol}Admin() public {
-	      ${TEST_EXECUTE_PROPOSAL}
+	      ${testExecuteProposal(pool)}
               address a${cfg.assetSymbol} = ${pool}.POOL.getReserveAToken(proposal.${cfg.assetSymbol}());
 	      assertEq(IEmissionManager(${pool}.EMISSION_MANAGER).getEmissionAdmin(proposal.${cfg.assetSymbol}()), proposal.${cfg.assetSymbol}_LM_ADMIN());
 	      assertEq(IEmissionManager(${pool}.EMISSION_MANAGER).getEmissionAdmin(a${cfg.assetSymbol}), proposal.${cfg.assetSymbol}_LM_ADMIN());
@@ -265,7 +269,7 @@ export const assetListingCustom: FeatureModule<ListingWithCustomImpl[]> = {
       test: {
         fn: cfg.map(
           (cfg) => `function test_dustBinHas${cfg.base.assetSymbol}Funds() public {
-            ${TEST_EXECUTE_PROPOSAL}
+            ${testExecuteProposal(pool)}
             address aTokenAddress = ${pool}.POOL.getReserveAToken(proposal.${cfg.base.assetSymbol}());
             assertGte(IERC20(aTokenAddress).balanceOf(${pool}.DUST_BIN), 10 ** ${cfg.base.decimals});
           }`,
