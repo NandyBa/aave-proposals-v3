@@ -56,5 +56,8 @@ jobs:
           }
           EOF
 
-      - name: Run verification command
-        run: FOUNDRY_PROFILE=${{ github.event.inputs.chainAlias }} npx catapulta-verify -b verify.json
+      # - name: Run verification command
+      #   run: FOUNDRY_PROFILE=${{ github.event.inputs.chainAlias }} npx catapulta-verify -b verify.json
+
+      - name: Run a specific verification command
+        run: forge verify-contract 0x8897357a62dae935d399658d03f21109331f20cb src/20251212_Multi_AddWETHToTheWrsETHWstETHEModeOnAaveV3BaseInstance/AaveV3Base_AddWETHToTheWrsETHWstETHEModeOnAaveV3BaseInstance_20251212.sol:AaveV3Base_AddWETHToTheWrsETHWstETHEModeOnAaveV3BaseInstance_20251212 --chain base --watch
